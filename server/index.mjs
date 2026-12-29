@@ -1,3 +1,7 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import zlib from 'node:zlib';
 import express from 'express';
 import cors from 'cors';
 
@@ -5,7 +9,12 @@ const app = express();
 app.use(cors());
 app.use(express.json());
 
-const PORT = Number(process.env.API_PORT || 3001);
+// "npm start" runs with --serve: this one server then hands out the built website as well as the API.
+// A host such as Render sets PORT and needs 0.0.0.0; on your own computer it stays private.
+const SERVE_SITE = process.argv.includes('--serve');
+const PORT = Number((SERVE_SITE && process.env.PORT) || process.env.API_PORT || 3001);
+const HOST = SERVE_SITE && process.env.PORT ? '0.0.0.0' : '127.0.0.1';
+const DIST = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist');
 
 // Curated high-liquidity & trending Solana meme tokens (real mint addresses on Solana mainnet)
 const SEED_TOKENS = [
@@ -1370,12 +1379,42 @@ function getPublicPayload() {
   };
 }
 
+// Seven digits are plenty for a price and make every update a quarter smaller
+const shortNumbers = (_key, v) => (typeof v === 'number' && !Number.isInteger(v) ? Number(v.toPrecision(7)) : v);
+
 function broadcastStream() {
   if (state.sseClients.size === 0) return;
-  const payload = `data: ${JSON.stringify(getPublicPayload())}\n\n`;
-  for (const res of state.sseClients) {
-    res.write(payload);
-  }
+  const payload = `data: ${JSON.stringify(getPublicPayload(), shortNumbers)}\n\n`;
+  for (const client of state.sseClients) client.send(payload);
+}
+
+/**
+ * Each update repeats almost everything in the one before. A single compressed stream per visitor
+ * remembers the last updates, so only the changes travel: about 3 KB each instead of 300 KB.
+ */
+function openStream(req, res) {
+  const accepts = String(req.headers['accept-encoding'] ?? '');
+  const c = zlib.constants;
+  const packer = /\bbr\b/.test(accepts)
+    ? zlib.createBrotliCompress({ flush: c.BROTLI_OPERATION_FLUSH, params: { [c.BROTLI_PARAM_QUALITY]: 5, [c.BROTLI_PARAM_LGWIN]: 20 } })
+    : /\bgzip\b/.test(accepts)
+      ? zlib.createGzip({ flush: c.Z_SYNC_FLUSH })
+      : null;
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.setHeader('Vary', 'Accept-Encoding');
+  if (packer) res.setHeader('Content-Encoding', packer instanceof zlib.Gzip ? 'gzip' : 'br');
+  res.flushHeaders();
+  const out = packer ?? res;
+  packer?.on('error', () => res.destroy());
+  packer?.pipe(res);
+  return {
+    // a visitor too slow to keep up skips updates instead of filling the server's memory
+    send: (text) => out.writableNeedDrain || res.writableNeedDrain || out.write(text),
+    close: () => packer?.destroy(),
+  };
 }
 
 // REST + SSE Endpoints
@@ -1390,20 +1429,21 @@ app.get('/api/market', (_req, res) => {
 app.get('/api/tokens/:mint/history', (req, res) => {
   const token = state.tokens.find((t) => t.mint === req.params.mint);
   if (!token) return res.status(404).json({ error: 'Unknown coin' });
-  res.json({ mint: token.mint, candles: [...(pastCandles.get(token.mint) ?? []), ...token.candles] });
+  const body = JSON.stringify({ mint: token.mint, candles: [...(pastCandles.get(token.mint) ?? []), ...token.candles] }, shortNumbers);
+  res.type('json').vary('Accept-Encoding');
+  if (!/\bbr\b/.test(String(req.headers['accept-encoding'] ?? ''))) return res.send(body);
+  res.setHeader('Content-Encoding', 'br');
+  res.end(zlib.brotliCompressSync(body, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 } }));
 });
 
 app.get('/api/stream', (req, res) => {
-  res.setHeader('Content-Type', 'text/event-stream');
-  res.setHeader('Cache-Control', 'no-cache');
-  res.setHeader('Connection', 'keep-alive');
-  res.flushHeaders?.();
+  const client = openStream(req, res);
+  state.sseClients.add(client);
+  client.send(`data: ${JSON.stringify(getPublicPayload(), shortNumbers)}\n\n`);
 
-  state.sseClients.add(res);
-  res.write(`data: ${JSON.stringify(getPublicPayload())}\n\n`);
-
-  req.on('close', () => {
-    state.sseClients.delete(res);
+  res.on('close', () => {
+    state.sseClients.delete(client);
+    client.close();
   });
 });
 
@@ -1572,6 +1612,16 @@ syncLiveDexScreener();
 setInterval(advanceMarketTick, 2200);
 setInterval(syncLiveDexScreener, 20_000);
 
-app.listen(PORT, '127.0.0.1', () => {
-  console.log(`[AegisQuant API] Listening on http://127.0.0.1:${PORT}`);
+if (SERVE_SITE) {
+  if (!fs.existsSync(path.join(DIST, 'index.html'))) {
+    console.error('The website is not built yet. Run "npm run build" first, then "npm start".');
+    process.exit(1);
+  }
+  // built files carry a fingerprint in their name, so browsers may keep them; index.html must stay fresh
+  app.use('/assets', express.static(path.join(DIST, 'assets'), { immutable: true, maxAge: '1y' }));
+  app.use(express.static(DIST));
+}
+
+app.listen(PORT, HOST, () => {
+  console.log(`[AegisQuant ${SERVE_SITE ? 'site and API' : 'API'}] Listening on http://${HOST}:${PORT}`);
 });

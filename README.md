@@ -66,6 +66,18 @@ The website uses port 5173 and the API uses port 3001, so both need to be free.
 | `npm run dev` | Starts the API and the website together |
 | `npm run typecheck` | Checks the TypeScript code |
 | `npm run build` | Builds the website into `dist/` |
+| `npm start` | Serves the built website and the API together, on one port |
+
+## Put it online
+
+It runs as one Node.js web service, for example on [Render](https://render.com):
+
+| Setting | Value |
+| --- | --- |
+| Build command | `npm install && npm run build` |
+| Start command | `npm start` |
+
+The host's `PORT` is picked up on its own and there are no secrets to add. Everyone who opens the site shares the same paper account.
 
 ## How it decides
 
