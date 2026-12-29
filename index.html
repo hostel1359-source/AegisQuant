@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
+    <script>
+      try {
+        document.querySelector('meta[name="color-scheme"]').content = localStorage.getItem('color-scheme') === 'light' ? 'light' : 'dark';
+      } catch (e) {}
+    </script>
+    <meta name="theme-color" content="#111715" />
+    <link rel="preconnect" href="https://cdn.dexscreener.com" />
+    <meta
+      name="description"
+      content="AegisQuant scores eight Solana meme coins every two seconds and buys only the ones that clear its confidence gate and hard safety checks."
+    />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M3.2 10.5a14 14 0 0 1 25.6 0z' fill='%23f0b731'/%3E%3Cpath d='M2.3 13.5h27.4a14 14 0 1 1-27.4 0z' fill='%238b9894'/%3E%3C/svg%3E"
+    />
+    <title>AegisQuant, a Solana meme-coin trading agent</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
