@@ -20,7 +20,7 @@ AegisQuant scores sixteen meme coins about every two seconds and only buys the o
 | **Coins** | See every coin sorted by the agent's verdict: Buy signals, Watching or Blocked. Buy with one click, or switch to a sortable table. |
 | **Trade** | Read the chart with the agent's own trend channel, support, resistance and targets. Drag it to go back to older candles, zoom in or out, and jump back to live. Buy or sell next to it, and see why the coin got its score. |
 | **Signals** | Follow what the agent did, the price at that moment, and how far it has moved since. |
-| **Portfolio** | Track the paper balance, open positions and closed trades. |
+| **Portfolio** | See open and closed trades side by side, with what you paid, what it is worth and the profit in dollars. The balance chart marks every finished trade. |
 | **Agent** | Turn autopilot on or off, set the trading rules, and attack a coin. |
 
 ### Trade
@@ -38,7 +38,7 @@ Choose a coin, then **Pull liquidity** or **Fake volume**. The score collapses a
 
 ![The Signals page: a feed of what the agent did](docs/screenshots/signals.png)
 
-![The Portfolio page: balance over time and open positions](docs/screenshots/portfolio.png)
+![The Portfolio page: balance over time, with open and closed trades side by side](docs/screenshots/portfolio.png)
 
 <img src="docs/screenshots/phone.png" alt="The Coins page on a phone" width="320">
 

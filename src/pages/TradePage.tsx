@@ -126,7 +126,7 @@ export function TradePage({ token }: { token: TokenSnapshot }) {
           </div>
           {tab === 'Safety checks' && <ScoreBreakdown token={token} gate={portfolio.confidenceThresholdPct} />}
           {tab === 'Trades' &&
-            (trades.length ? <TradesTable trades={trades} caption={`Your ${token.symbol} trades`} /> : <p className="p-4 text-ink-3">No {token.symbol} trades yet.</p>)}
+            (trades.length ? <TradesTable trades={trades} caption={`Your ${token.symbol} trades`} kind="mixed" /> : <p className="p-4 text-ink-3">No {token.symbol} trades yet.</p>)}
           {tab === 'Signals' &&
             (events.length ? <SignalList events={events} compact /> : <p className="p-4 text-ink-3">The agent has not said anything about {token.symbol} yet.</p>)}
         </section>

@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react';
 import { useApp } from '../app-context';
 import { EquityPanel } from '../components/EquityPanel';
 import { SolCoin } from '../components/SolCoin';
-import { TradesTable } from '../components/TradesTable';
-import { pctClass, signedUsd, usd } from '../lib/view';
+import { Profit, TradesTable } from '../components/TradesTable';
+import { usd } from '../lib/view';
 
 function ResetButton() {
   const { resetPaper } = useApp();
@@ -30,7 +30,9 @@ function ResetButton() {
 export function PortfolioPage() {
   const { market, portfolio: p } = useApp();
   const open = market.trades.filter((t) => t.status === 'OPEN');
-  const closed = market.trades.filter((t) => t.status !== 'OPEN');
+  const closed = market.trades.filter((t) => t.status !== 'OPEN').sort((a, b) => (b.closedAt ?? 0) - (a.closedAt ?? 0));
+  const won = closed.filter((t) => t.pnlUsd > 0).length;
+  const inTrades = open.reduce((sum, t) => sum + t.amountUsd + t.pnlUsd, 0);
 
   return (
     <div className="page">
@@ -41,54 +43,68 @@ export function PortfolioPage() {
 
       <div className="with-aside">
         <div className="panel">
-          <EquityPanel history={market.equityHistory ?? []} start={p.startingBalanceUsd} current={p.equityUsd} />
+          <EquityPanel history={market.equityHistory ?? []} closed={closed} start={p.startingBalanceUsd} current={p.equityUsd} />
         </div>
         <section aria-label="Account" className="panel p-5">
           <div className="flex items-center justify-between gap-4">
             <div>
               <p className="text-[13px] text-ink-3">Paper balance</p>
               <p className="num mt-1 text-[2.2rem] leading-none font-semibold tracking-[-0.03em]">{usd(p.equityUsd)}</p>
+              <p className="mt-2 text-[14px] text-ink-2">
+                <Profit value={p.equityUsd - p.startingBalanceUsd} className="font-semibold" /> total profit
+              </p>
             </div>
             <SolCoin size={56} />
           </div>
           <dl className="rows mt-5">
             {(
               [
-                ['Cash', usd(p.cashUsd), ''],
-                ['Open profit', signedUsd(p.unrealizedPnlUsd), pctClass(p.unrealizedPnlUsd)],
-                ['Closed profit', signedUsd(p.realizedPnlUsd), pctClass(p.realizedPnlUsd)],
-                ['Win rate', `${p.winRatePct}%`, ''],
-                ['Trades', String(p.totalTrades), ''],
+                ['Started with', usd(p.startingBalanceUsd)],
+                ['Cash', usd(p.cashUsd)],
+                ['In open trades', usd(inTrades)],
+                ['Trades won', closed.length ? `${won} of ${closed.length}` : 'None yet'],
               ] as const
-            ).map(([k, v, cls]) => (
+            ).map(([k, v]) => (
               <div key={k}>
                 <dt>{k}</dt>
-                <dd className={cls}>{v}</dd>
+                <dd>{v}</dd>
               </div>
             ))}
           </dl>
         </section>
       </div>
 
-      <section aria-labelledby="open-heading" className="panel mt-3">
-        <h2 id="open-heading" className="px-4 pt-4 pb-2">
-          Open positions <span className="num font-normal text-ink-3">{open.length}</span>
-        </h2>
-        {open.length ? (
-          <TradesTable trades={open} caption="Open positions" />
-        ) : (
-          <p className="px-4 pb-5 text-ink-3">
-            Nothing open. <a href="#/coins" className="link">Pick a coin</a> to buy one.
-          </p>
-        )}
-      </section>
+      <div className="positions">
+        <section aria-labelledby="open-heading" className="panel">
+          <div className="positions-head">
+            <h2 id="open-heading">
+              Open trades <span className="num font-normal text-ink-3">{open.length}</span>
+            </h2>
+            <p>
+              Profit so far <Profit value={p.unrealizedPnlUsd} className="ml-1 text-[1.25rem] font-semibold" />
+            </p>
+          </div>
+          {open.length ? (
+            <TradesTable trades={open} caption="Open trades" kind="open" />
+          ) : (
+            <p className="px-4 pb-5 text-ink-3">
+              Nothing open. <a href="#/coins" className="link">Pick a coin</a> to buy one.
+            </p>
+          )}
+        </section>
 
-      <section aria-labelledby="closed-heading" className="panel mt-3">
-        <h2 id="closed-heading" className="px-4 pt-4 pb-2">
-          Closed trades <span className="num font-normal text-ink-3">{closed.length}</span>
-        </h2>
-        {closed.length ? <TradesTable trades={closed} caption="Closed trades" /> : <p className="px-4 pb-5 text-ink-3">No closed trades yet.</p>}
-      </section>
+        <section aria-labelledby="closed-heading" className="panel">
+          <div className="positions-head">
+            <h2 id="closed-heading">
+              Closed trades <span className="num font-normal text-ink-3">{closed.length}</span>
+            </h2>
+            <p>
+              Profit made <Profit value={p.realizedPnlUsd} className="ml-1 text-[1.25rem] font-semibold" />
+            </p>
+          </div>
+          {closed.length ? <TradesTable trades={closed} caption="Closed trades" kind="closed" /> : <p className="px-4 pb-5 text-ink-3">No closed trades yet.</p>}
+        </section>
+      </div>
     </div>
   );
 }

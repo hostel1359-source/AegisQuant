@@ -317,6 +317,42 @@ input[type="range"]::-moz-range-thumb { width: 20px; height: 20px; border: 0; bo
 .journey .tick { position: absolute; top: 4px; width: 2px; height: 12px; margin-left: -1px; background: var(--color-ink-3); }
 .journey .dot { position: absolute; top: 5px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: currentColor; }
 
+/* Trades fit the panel they are in, not the window: two panels sit side by side on wide screens */
+.trades { container-type: inline-size; overflow: auto; max-height: 520px; }
+.trades thead th { position: sticky; top: 0; z-index: 1; background: var(--color-sheet); box-shadow: inset 0 -1px var(--color-line); }
+.trades tbody tr:first-child { border-top: 0; }
+.t-sub { display: block; font-size: 12.5px; font-weight: 400; white-space: nowrap; color: var(--color-ink-3); }
+.t-journey { display: none; width: 24%; }
+.t-small { display: none; }
+@container (min-width: 700px) { .t-journey { display: table-cell; } }
+@container (max-width: 520px) {
+  .table .t-paid, .table .t-why, .table .t-price, .table .t-mode { display: none; }
+  .table tr:has(> .t-why) > :nth-last-child(2) { padding-right: 16px; }
+  .t-small { display: block; }
+  .table th, .table td { padding-inline: 6px; }
+  .table tr > :first-child { padding-left: 12px; }
+  .table tr > :last-child { padding-right: 12px; }
+}
+.positions { display: grid; gap: var(--gap); align-items: start; margin-top: var(--gap); }
+.positions-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 16px; padding: 14px 16px 8px; }
+.positions-head p { color: var(--color-ink-3); font-size: 13px; }
+@media (min-width: 1100px) { .positions { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+.equity { position: relative; height: 240px; margin: 18px 6px 26px 44px; }
+.equity-plot { position: absolute; inset: 0; }
+.equity-plot svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.equity-y { position: absolute; inset-inline: 0; border-top: 1px solid var(--color-line); }
+.equity-y span { position: absolute; right: calc(100% + 10px); transform: translateY(-50%); font-size: 12.5px; color: var(--color-ink-3); }
+.equity-x { position: absolute; inset: 100% 0 auto; height: 24px; font-size: 12.5px; color: var(--color-ink-3); }
+.equity-x span { position: absolute; top: 7px; transform: translateX(-50%); white-space: nowrap; }
+.equity-x .equity-x-now { right: -4px; transform: none; }
+.equity-start { position: absolute; right: 8px; padding-block: 4px; font-size: 12.5px; color: var(--color-ink-2); }
+.equity-dot { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; box-shadow: 0 0 0 2px var(--color-sheet); }
+.equity-now { background: var(--color-ink); }
+.equity-cross { position: absolute; inset-block: 0; border-left: 1px solid var(--color-line-strong); }
+.equity-tip { position: absolute; top: 4px; z-index: 2; display: grid; gap: 1px; padding: 8px 12px; border: 1px solid var(--color-line); border-radius: 8px; background: var(--color-sheet); box-shadow: 0 10px 30px -10px rgb(0 0 0 / 0.5); font-size: 13px; white-space: nowrap; pointer-events: none; }
+.equity-tip strong { font-size: 1.1rem; font-weight: 640; }
+
 .signal { position: relative; display: flex; align-items: flex-start; gap: 12px; padding: 13px 16px; }
 
 /* ---------- agent ---------- */

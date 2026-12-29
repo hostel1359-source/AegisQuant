@@ -772,9 +772,9 @@ function seedEventsAndHistory() {
   let eq = state.portfolio.startingBalanceUsd;
   const hist = [{ t: firstOpen - 4 * 60_000, equity: eq }];
   for (const tr of closed) {
-    hist.push({ t: tr.closedAt - 1000, equity: Number(eq.toFixed(2)) });
+    hist.push({ t: tr.closedAt - 1000, equity: Number(eq.toFixed(2)), keep: true });
     eq += tr.pnlUsd;
-    hist.push({ t: tr.closedAt, equity: Number(eq.toFixed(2)) });
+    hist.push({ t: tr.closedAt, equity: Number(eq.toFixed(2)), keep: true });
   }
   hist.push({ t: now, equity: state.portfolio.equityUsd });
   state.equityHistory = hist;
@@ -1038,6 +1038,49 @@ function recomputePortfolioStats() {
     closedTrades.length > 0 ? Number(((wins / closedTrades.length) * 100).toFixed(1)) : 0;
 }
 
+/** Moves a coin's whole chart, its events and its trades to another price level, keeping every shape and profit. */
+function rescaleToken(token, ratio) {
+  for (const c of [...(pastCandles.get(token.mint) ?? []), ...token.candles]) {
+    c.open *= ratio;
+    c.high *= ratio;
+    c.low *= ratio;
+    c.close *= ratio;
+  }
+  for (const ev of state.events) {
+    if (ev.mint === token.mint && ev.price) ev.price *= ratio;
+  }
+  for (const tr of state.trades) {
+    if (tr.mint === token.mint) {
+      tr.entryPrice *= ratio;
+      tr.currentPrice *= ratio;
+      if (tr.exitPrice !== null) tr.exitPrice *= ratio;
+      tr.tp1Price *= ratio;
+      tr.tp2Price *= ratio;
+      tr.slPrice *= ratio;
+      tr.sparkline = tr.sparkline.map((v) => v * ratio);
+    }
+  }
+}
+
+const LIVE_FIELDS = ['dexId', 'pairAddress', 'liquidityUsd', 'volume24hUsd', 'fdvUsd', 'buys5m', 'sells5m', 'priceChange5m', 'priceChange1h', 'priceChange24h', 'dataSource'];
+
+/** Rebuilds the paper account without falling back to the built-in example prices. */
+function resetPaperAccount() {
+  const live = new Map(state.tokens.filter((t) => t.dataSource === 'DEXSCREENER_LIVE').map((t) => [t.mint, t]));
+  initTokensAndTrades();
+  for (const token of state.tokens) {
+    const old = live.get(token.mint);
+    if (!old) continue;
+    rescaleToken(token, old.priceUsd / token.priceUsd);
+    token.priceUsd = old.priceUsd;
+    for (const key of LIVE_FIELDS) token[key] = old[key];
+    Object.assign(token, analyzeToken(token, state.portfolio.confidenceThresholdPct, state.portfolio.defaultTargetMultiple));
+    token.prevDecision = token.verdict.decision;
+    token.prevVerified = token.verdict.verified;
+  }
+  recomputePortfolioStats();
+}
+
 // Fetch live Solana market data from DexScreener public API
 async function syncLiveDexScreener() {
   try {
@@ -1075,26 +1118,7 @@ async function syncLiveDexScreener() {
         // If real live market price differs notably from initial seed anchor (first sync),
         // rescale candle history & initial trades cleanly so charts show true live price scale with no cliff.
         if (Math.abs(ratio - 1) > 0.08) {
-          for (const c of [...(pastCandles.get(token.mint) ?? []), ...token.candles]) {
-            c.open *= ratio;
-            c.high *= ratio;
-            c.low *= ratio;
-            c.close *= ratio;
-          }
-          for (const ev of state.events) {
-            if (ev.mint === token.mint && ev.price) ev.price *= ratio;
-          }
-          for (const tr of state.trades) {
-            if (tr.mint === token.mint) {
-              tr.entryPrice *= ratio;
-              tr.currentPrice *= ratio;
-              if (tr.exitPrice !== null) tr.exitPrice *= ratio;
-              tr.tp1Price *= ratio;
-              tr.tp2Price *= ratio;
-              tr.slPrice *= ratio;
-              tr.sparkline = tr.sparkline.map((v) => v * ratio);
-            }
-          }
+          rescaleToken(token, ratio);
         } else if (lastCandle) {
           lastCandle.close = livePrice;
           lastCandle.high = Math.max(lastCandle.high, livePrice);
@@ -1224,7 +1248,7 @@ function advanceMarketTick() {
 
     trade.currentPrice = tok.priceUsd;
     trade.multiple = Number((tok.priceUsd / trade.entryPrice).toFixed(2));
-    trade.pnlUsd = Number((trade.amountUsd * (trade.multiple - 1)).toFixed(2));
+    trade.pnlUsd = Number((trade.amountUsd * (tok.priceUsd / trade.entryPrice - 1)).toFixed(2)); // from the exact price, not the rounded multiple
     trade.sparkline = [...trade.sparkline.slice(-13), tok.priceUsd];
 
     const targetPrice = trade.targetMultiple === 2.0 ? trade.tp2Price : trade.tp1Price;
@@ -1274,7 +1298,10 @@ function advanceMarketTick() {
   state.tickCount += 1;
   if (state.tickCount % 3 === 0) {
     state.equityHistory.push({ t: now, equity: state.portfolio.equityUsd });
-    if (state.equityHistory.length > 260) state.equityHistory.splice(1, state.equityHistory.length - 260);
+    // Too many points: thin them out instead of forgetting the oldest, so the chart keeps its whole story
+    if (state.equityHistory.length > 400) {
+      state.equityHistory = state.equityHistory.filter((pt, i, all) => pt.keep || i === 0 || i === all.length - 1 || i % 2 === 0);
+    }
   }
   broadcastStream();
 }
@@ -1506,7 +1533,7 @@ app.post('/api/trade/:id/sell', (req, res) => {
 app.post('/api/sandbox/reset', (_req, res) => {
   state.portfolio.autoPilotEnabled = true;
   state.portfolio.paused = false;
-  initTokensAndTrades();
+  resetPaperAccount();
   logEvent('config', 'Paper balance reset');
   broadcastStream();
   res.json(getPublicPayload());
