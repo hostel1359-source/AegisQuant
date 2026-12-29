@@ -1,6 +1,11 @@
-# AegisQuant
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo/logo-dark.png">
+    <img src="docs/logo/logo-light.png" alt="AegisQuant" width="420">
+  </picture>
+</h1>
 
-**A Solana meme-coin trading agent that looks for reasons to say no.**
+<p align="center"><strong>A Solana meme-coin trading agent that looks for reasons to say no.</strong></p>
 
 AegisQuant scores eight meme coins about every two seconds and only buys the ones that clear a confidence gate and its hard safety rules. It trades with paper money, explains every decision, and lets you fake a scam on any coin to watch the agent refuse it.
 
