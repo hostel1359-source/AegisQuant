@@ -5,6 +5,7 @@ import type { Page } from '../hooks/useRoute';
 import { EVENT_KIND, MOOD_TEXT, moodOf, pctClass, signedUsd, statusWord, tradeHref, usd } from '../lib/view';
 import { formatPrice } from '../utils/format';
 import { CoinLogo } from './coin-bits';
+import { SolCoin } from './SolCoin';
 
 const NAV: { page: Page; label: string; icon: LucideIcon }[] = [
   { page: 'coins', label: 'Coins', icon: LayoutGrid },
@@ -155,8 +156,11 @@ export function TopBar({ page, tradeSymbol, walletBalanceSol, onToggleScheme, on
       <CoinSearch />
 
       <a href="#/portfolio" className="balance" aria-label={`Paper balance ${usd(p.equityUsd)}`}>
-        <span className="num font-semibold">{usd(p.equityUsd)}</span>
-        <span className={`num text-[12.5px] ${pctClass(p.equityUsd - p.startingBalanceUsd)}`}>{signedUsd(p.equityUsd - p.startingBalanceUsd)}</span>
+        <SolCoin size={30} />
+        <span className="flex flex-col items-end">
+          <span className="num font-semibold">{usd(p.equityUsd)}</span>
+          <span className={`num text-[12.5px] ${pctClass(p.equityUsd - p.startingBalanceUsd)}`}>{signedUsd(p.equityUsd - p.startingBalanceUsd)}</span>
+        </span>
       </a>
       <button type="button" onClick={onToggleScheme} aria-label={themeLabel} title={themeLabel} className="btn btn-icon max-md:hidden">
         {scheme === 'dark' ? <Sun className="h-4 w-4" aria-hidden="true" /> : <Moon className="h-4 w-4" aria-hidden="true" />}

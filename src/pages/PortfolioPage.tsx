@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useApp } from '../app-context';
 import { EquityPanel } from '../components/EquityPanel';
+import { SolCoin } from '../components/SolCoin';
 import { TradesTable } from '../components/TradesTable';
 import { pctClass, signedUsd, usd } from '../lib/view';
 
@@ -43,8 +44,13 @@ export function PortfolioPage() {
           <EquityPanel history={market.equityHistory ?? []} start={p.startingBalanceUsd} current={p.equityUsd} />
         </div>
         <section aria-label="Account" className="panel p-5">
-          <p className="text-[13px] text-ink-3">Paper balance</p>
-          <p className="num mt-1 text-[2.2rem] leading-none font-semibold tracking-[-0.03em]">{usd(p.equityUsd)}</p>
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <p className="text-[13px] text-ink-3">Paper balance</p>
+              <p className="num mt-1 text-[2.2rem] leading-none font-semibold tracking-[-0.03em]">{usd(p.equityUsd)}</p>
+            </div>
+            <SolCoin size={56} />
+          </div>
           <dl className="rows mt-5">
             {(
               [

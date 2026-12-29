@@ -129,6 +129,126 @@ const SEED_TOKENS = [
     bias: -0.0009,
     vol: 0.016,
   },
+  {
+    mint: 'Dz9mQ9NzkBcCsuGPFJ3r1bS4wgqKMHBPiVuniW8Mbonk',
+    symbol: 'USELESS',
+    name: 'USELESS COIN',
+    basePrice: 0.1107,
+    liquidityUsd: 2697885,
+    volume24hUsd: 355385,
+    fdvUsd: 110747394,
+    ageHours: 14355,
+    buys5m: 42,
+    sells5m: 31,
+    makers1h: 1240,
+    bias: 0.0018,
+    vol: 0.015,
+  },
+  {
+    mint: 'J3NKxxXZcnNiMjKw9hYb2K4LUxgwB6t1FtPtQVsv3KFr',
+    symbol: 'SPX',
+    name: 'SPX6900 (Wormhole)',
+    basePrice: 0.2727,
+    liquidityUsd: 1386553,
+    volume24hUsd: 76180,
+    fdvUsd: 34212016,
+    ageHours: 26510,
+    buys5m: 33,
+    sells5m: 24,
+    makers1h: 1080,
+    bias: 0.0012,
+    vol: 0.012,
+  },
+  {
+    mint: 'ED5nyyWEzpPPiWimP8vYm7sD7TD3LAt3Q3gRTWHzPJBY',
+    symbol: 'MOODENG',
+    name: 'Moo Deng',
+    basePrice: 0.02349,
+    liquidityUsd: 1558290,
+    volume24hUsd: 12980,
+    fdvUsd: 23259583,
+    ageHours: 20158,
+    buys5m: 26,
+    sells5m: 22,
+    makers1h: 860,
+    bias: 0.0006,
+    vol: 0.013,
+  },
+  {
+    mint: '63LfDmNb3MQ8mw9MtZ2To9bEA2M71kZUUGq5tiJxcqj9',
+    symbol: 'GIGA',
+    name: 'GIGACHAD',
+    basePrice: 0.001223,
+    liquidityUsd: 945758,
+    volume24hUsd: 54317,
+    fdvUsd: 11750532,
+    ageHours: 26156,
+    buys5m: 30,
+    sells5m: 21,
+    makers1h: 910,
+    bias: 0.0016,
+    vol: 0.014,
+  },
+  {
+    mint: 'CzLSujWBLFsSjncfkh59rUFqvafWcY5tzedWJSuypump',
+    symbol: 'GOAT',
+    name: 'Goatseus Maximus',
+    basePrice: 0.009578,
+    liquidityUsd: 913540,
+    volume24hUsd: 31570,
+    fdvUsd: 9578418,
+    ageHours: 19436,
+    buys5m: 24,
+    sells5m: 25,
+    makers1h: 780,
+    bias: -0.0006,
+    vol: 0.015,
+  },
+  {
+    mint: 'Df6yfrKC8kZE3KNkrHERKzAetSxbrWeniQfyJY4Jpump',
+    symbol: 'CHILLGUY',
+    name: 'Just a chill guy',
+    basePrice: 0.007021,
+    liquidityUsd: 837141,
+    volume24hUsd: 125997,
+    fdvUsd: 7021463,
+    ageHours: 18573,
+    buys5m: 38,
+    sells5m: 27,
+    makers1h: 990,
+    bias: 0.0014,
+    vol: 0.014,
+  },
+  {
+    mint: 'A8C3xuqscfmyLrte3VmTqrAq8kgMASius9AFNANwpump',
+    symbol: 'FWOG',
+    name: 'FWOG',
+    basePrice: 0.002932,
+    liquidityUsd: 867592,
+    volume24hUsd: 25759,
+    fdvUsd: 2860892,
+    ageHours: 21184,
+    buys5m: 22,
+    sells5m: 20,
+    makers1h: 690,
+    bias: 0.0004,
+    vol: 0.016,
+  },
+  {
+    mint: '5z3EqYQo9HiCEs3R84RCDMu2n7anpDMxRhdK8PSWmrRC',
+    symbol: 'PONKE',
+    name: 'PONKE',
+    basePrice: 0.0108,
+    liquidityUsd: 785972,
+    volume24hUsd: 12468,
+    fdvUsd: 6002642,
+    ageHours: 26439,
+    buys5m: 21,
+    sells5m: 23,
+    makers1h: 640,
+    bias: -0.0004,
+    vol: 0.013,
+  },
 ];
 
 // Deterministic seeded PRNG for reproducible initial candles & synthetic fallback
@@ -173,6 +293,35 @@ function generateInitialCandles(seedSpec, count = 64) {
   }
 
   return candles;
+}
+
+// Candles older than the ones the agent reads. They stay out of the live stream and are only
+// served by /api/tokens/:mint/history, so scrolling back does not make every update heavier.
+const PAST_CANDLES = 300;
+const pastCandles = new Map();
+
+function generatePastCandles(spec, firstCandle, count = 240) {
+  const rng = createRng(`${spec.mint}-past`);
+  const anchor = firstCandle.open * 0.96;
+  const out = [];
+  let close = firstCandle.open;
+  for (let i = 1; i <= count; i++) {
+    const wave = Math.sin(i * 0.21) * spec.vol * 0.5;
+    const shock = (rng() - 0.5) * spec.vol * 1.3;
+    const pull = Math.log(close / anchor) * 0.04; // walking backwards, so this draws the open towards the anchor
+    const ret = wave + shock + pull;
+    const open = close / (1 + ret);
+    out.push({
+      time: firstCandle.time - i * 60_000,
+      open,
+      high: Math.max(open, close) * (1 + rng() * spec.vol * 0.7),
+      low: Math.min(open, close) * (1 - rng() * spec.vol * 0.65),
+      close,
+      volume: (spec.volume24hUsd / 1440) * (0.65 + rng() * 1.25) * (1 + Math.abs(ret) * 18),
+    });
+    close = open;
+  }
+  return out.reverse();
 }
 
 function seedStrWithSalt(s) {
@@ -640,6 +789,7 @@ function seedEventsAndHistory() {
 function initTokensAndTrades() {
   state.tokens = SEED_TOKENS.map((spec) => {
     const candles = generateInitialCandles(spec, 64);
+    pastCandles.set(spec.mint, generatePastCandles(spec, candles[0]));
     const first = candles[0].close;
     const last = candles[candles.length - 1].close;
     const c5 = candles[candles.length - 6]?.close ?? first;
@@ -891,13 +1041,22 @@ function recomputePortfolioStats() {
 // Fetch live Solana market data from DexScreener public API
 async function syncLiveDexScreener() {
   try {
-    const mintList = state.tokens.map((t) => t.mint).join(',');
-    const res = await fetch(`https://api.dexscreener.com/latest/dex/tokens/${mintList}`, {
-      signal: AbortSignal.timeout(4500),
-    });
-    if (!res.ok) throw new Error(`DexScreener HTTP ${res.status}`);
-    const data = await res.json();
-    const pairs = Array.isArray(data?.pairs) ? data.pairs : [];
+    // DexScreener returns at most 30 pools per call, so ask for a few coins at a time
+    // or a coin's deepest pool can be cut off.
+    const groups = [];
+    for (let i = 0; i < state.tokens.length; i += 8) groups.push(state.tokens.slice(i, i + 8));
+    const answers = await Promise.allSettled(
+      groups.map(async (group) => {
+        const res = await fetch(`https://api.dexscreener.com/latest/dex/tokens/${group.map((t) => t.mint).join(',')}`, {
+          signal: AbortSignal.timeout(4500),
+        });
+        if (!res.ok) throw new Error(`DexScreener HTTP ${res.status}`);
+        const data = await res.json();
+        return Array.isArray(data?.pairs) ? data.pairs : [];
+      })
+    );
+    if (answers.every((a) => a.status === 'rejected')) throw answers[0].reason;
+    const pairs = answers.flatMap((a) => (a.status === 'fulfilled' ? a.value : []));
 
     let updatedAny = false;
     for (const token of state.tokens) {
@@ -916,7 +1075,7 @@ async function syncLiveDexScreener() {
         // If real live market price differs notably from initial seed anchor (first sync),
         // rescale candle history & initial trades cleanly so charts show true live price scale with no cliff.
         if (Math.abs(ratio - 1) > 0.08) {
-          for (const c of token.candles) {
+          for (const c of [...(pastCandles.get(token.mint) ?? []), ...token.candles]) {
             c.open *= ratio;
             c.high *= ratio;
             c.low *= ratio;
@@ -1002,7 +1161,11 @@ function advanceMarketTick() {
         close: nextClose,
         volume: last.volume * (0.75 + Math.random() * 0.55),
       });
-      if (token.candles.length > 72) token.candles.shift();
+      if (token.candles.length > 72) {
+        const past = pastCandles.get(token.mint);
+        past.push(token.candles.shift());
+        if (past.length > PAST_CANDLES) past.shift();
+      }
     } else {
       last.close = nextClose;
       last.high = Math.max(last.high, nextClose);
@@ -1195,6 +1358,12 @@ app.get('/api/health', (_req, res) => {
 
 app.get('/api/market', (_req, res) => {
   res.json(getPublicPayload());
+});
+
+app.get('/api/tokens/:mint/history', (req, res) => {
+  const token = state.tokens.find((t) => t.mint === req.params.mint);
+  if (!token) return res.status(404).json({ error: 'Unknown coin' });
+  res.json({ mint: token.mint, candles: [...(pastCandles.get(token.mint) ?? []), ...token.candles] });
 });
 
 app.get('/api/stream', (req, res) => {

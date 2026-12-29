@@ -7,7 +7,7 @@
 
 <p align="center"><strong>A Solana meme-coin trading agent that looks for reasons to say no.</strong></p>
 
-AegisQuant scores eight meme coins about every two seconds and only buys the ones that clear a confidence gate and its hard safety rules. It trades with paper money, explains every decision, and lets you fake a scam on any coin to watch the agent refuse it.
+AegisQuant scores sixteen meme coins about every two seconds and only buys the ones that clear a confidence gate and its hard safety rules. It trades with paper money, explains every decision, and lets you fake a scam on any coin to watch the agent refuse it.
 
 ![The Coins page: coins sorted into Buy signals, Watching and Blocked](docs/screenshots/coins.png)
 
@@ -18,7 +18,7 @@ AegisQuant scores eight meme coins about every two seconds and only buys the one
 | Page | What you can do there |
 | --- | --- |
 | **Coins** | See every coin sorted by the agent's verdict: Buy signals, Watching or Blocked. Buy with one click, or switch to a sortable table. |
-| **Trade** | Read the chart with the agent's own trend channel, support, resistance and targets. Buy or sell next to it, and see why the coin got its score. |
+| **Trade** | Read the chart with the agent's own trend channel, support, resistance and targets. Drag it to go back to older candles, zoom in or out, and jump back to live. Buy or sell next to it, and see why the coin got its score. |
 | **Signals** | Follow what the agent did, the price at that moment, and how far it has moved since. |
 | **Portfolio** | Track the paper balance, open positions and closed trades. |
 | **Agent** | Turn autopilot on or off, set the trading rules, and attack a coin. |
@@ -31,7 +31,7 @@ AegisQuant scores eight meme coins about every two seconds and only buys the one
 
 Choose a coin, then **Pull liquidity** or **Fake volume**. The score collapses and buying is blocked, in the interface and in the API.
 
-![The Agent page: PNUT is blocked at 19% after its liquidity is pulled](docs/screenshots/attack.png)
+![The Agent page: WIF is blocked at 19% after its liquidity is pulled](docs/screenshots/attack.png)
 
 <details>
 <summary><strong>More screenshots</strong>: Signals, Portfolio and phone</summary>

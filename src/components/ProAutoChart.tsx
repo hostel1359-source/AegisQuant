@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Minus, Plus } from 'lucide-react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ChevronLeft, ChevronRight, Minus, Plus } from 'lucide-react';
 import type { AutoLineSegment, Candle, TokenSnapshot, TradeRecord } from '../types/trading';
 import { formatCompactUsd, formatPrice } from '../utils/format';
 
@@ -90,6 +90,31 @@ interface Frame {
 }
 
 const mix = (a: number, b: number, k: number) => a + (b - a) * k;
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+const axisWidth = (width: number) => (width >= 640 ? 176 : 74); // price axis, plus a gutter for line names when there is room
+const plotWidth = (width: number) => Math.max(120, width - PAD_L - axisWidth(width));
+
+/** The live candles with the older ones in front. History is fetched again each time a candle leaves the live window. */
+function useAllCandles(token: TokenSnapshot): Candle[] {
+  const [full, setFull] = useState<{ mint: string; candles: Candle[] } | null>(null);
+  const first = token.candles[0];
+  const firstTime = first?.time ?? 0;
+  const firstOpen = first?.open ?? 0; // changes only when the server rescales the chart to the live price
+
+  useEffect(() => {
+    const ctl = new AbortController();
+    fetch(`/api/tokens/${token.mint}/history`, { signal: ctl.signal })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+      .then(setFull)
+      .catch(() => undefined); // without history the chart still shows the live candles
+    return () => ctl.abort();
+  }, [token.mint, firstTime, firstOpen]);
+
+  return useMemo(() => {
+    const past = full?.mint === token.mint ? full.candles.filter((c) => c.time < firstTime) : [];
+    return past.length ? [...past, ...token.candles] : token.candles;
+  }, [full, token.mint, token.candles, firstTime]);
+}
 
 export function ProAutoChart({ token, activeTrade, scheme }: ProAutoChartProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -99,13 +124,65 @@ export function ProAutoChart({ token, activeTrade, scheme }: ProAutoChartProps) 
   const [shown, setShown] = useState<Shown>({ trend: true, levels: true, averages: true, targets: true });
   const [fitTargets, setFitTargets] = useState(false);
   const [view, setView] = useState<'CHART' | 'TABLE'>('CHART');
-  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const [hoverAt, setHoverAt] = useState<number | null>(null); // 0 to 1 across the plot
+  const [back, setBack] = useState(0); // candles between the right edge and the newest one; 0 follows the live price
+  const [dragging, setDragging] = useState(false);
+  const drag = useRef<{ x: number; back: number; moved: boolean } | null>(null);
   const [boxSize, setBoxSize] = useState('');
   const [fontReady, setFontReady] = useState(false);
 
-  const start = Math.max(0, token.candles.length - visibleCount);
-  const candles = useMemo(() => token.candles.slice(start), [token.candles, start]);
-  const read = hoverIdx !== null && candles[hoverIdx] ? candles[hoverIdx] : candles[candles.length - 1];
+  const all = useAllCandles(token);
+  const total = all.length;
+  const count = Math.min(visibleCount, total);
+  const maxBack = total - count;
+  const offset = clamp(back, 0, maxBack);
+  const start = total - offset - count; // may fall between two candles while dragging
+  const firstIdx = Math.floor(start);
+  const lastIdx = Math.min(total - 1, Math.ceil(start + count) - 1);
+  const hoverIdx = hoverAt === null || dragging ? null : clamp(Math.floor(start + hoverAt * count), firstIdx, lastIdx);
+  const read = all[hoverIdx ?? lastIdx];
+  const liveFrom = total - token.candles.length; // where the candles the agent reads begin
+  const pan = (by: number) => setBack((b) => clamp(clamp(b, 0, maxBack) + by, 0, maxBack));
+
+  // EMA runs over the whole history; VWAP belongs to the window the agent reads
+  const ema = useMemo(() => {
+    let e = all[0]?.close ?? 0;
+    return all.map((c) => (e += (c.close - e) * (2 / 21)));
+  }, [all]);
+
+  // While looking back, new candles must not push the view along
+  const newest = useRef({ mint: '', time: 0 });
+  useLayoutEffect(() => {
+    const seen = newest.current;
+    const last = token.candles[token.candles.length - 1];
+    if (seen.mint !== token.mint) {
+      drag.current = null;
+      setDragging(false);
+      setBack(0);
+    } else {
+      const added = token.candles.filter((c) => c.time > seen.time).length;
+      if (added) {
+        if (drag.current?.moved) drag.current.back += added;
+        setBack((b) => (b > 0 ? b + added : 0));
+      }
+    }
+    newest.current = { mint: token.mint, time: last?.time ?? 0 };
+  }, [token.mint, token.candles]);
+
+  // Sideways wheel or trackpad swipe moves through time; an ordinary wheel still scrolls the page
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || view !== 'CHART') return;
+    const onWheel = (e: WheelEvent) => {
+      const dx = e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX;
+      if (Math.abs(dx) <= Math.abs(e.shiftKey ? 0 : e.deltaY)) return;
+      e.preventDefault();
+      const step = plotWidth(canvas.clientWidth) / count;
+      setBack((b) => clamp(clamp(b, 0, maxBack) - dx / step, 0, maxBack));
+    };
+    canvas.addEventListener('wheel', onWheel, { passive: false });
+    return () => canvas.removeEventListener('wheel', onWheel);
+  }, [view, count, maxBack]);
 
   // Targets follow the rules real trades use: from your entry if you hold the coin, otherwise from the current price
   const lines = useMemo(() => {
@@ -143,7 +220,7 @@ export function ProAutoChart({ token, activeTrade, scheme }: ProAutoChartProps) 
     if (view !== 'CHART') return;
     const canvas = canvasRef.current;
     const box = boxRef.current;
-    if (!canvas || !box || candles.length < 2) return;
+    if (!canvas || !box || total < 2) return;
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -160,14 +237,14 @@ export function ProAutoChart({ token, activeTrade, scheme }: ProAutoChartProps) 
     const C = PALETTES[scheme];
 
     const roomy = width >= 640;
-    const padR = roomy ? 176 : 74; // price axis, plus a gutter for line names when there is room
     const padB = VOL_H + 18;
-    const plotW = Math.max(120, width - PAD_L - padR);
+    const plotW = plotWidth(width);
     const plotH = height - PAD_T - padB;
 
     // price range for this data
-    const lows = candles.map((c) => c.low);
-    const highs = candles.map((c) => c.high);
+    const inView = all.slice(firstIdx, lastIdx + 1);
+    const lows = inView.map((c) => c.low);
+    const highs = inView.map((c) => c.high);
     if (shown.targets && fitTargets) {
       for (const l of lines) {
         if (l.kind === 'tp1' || l.kind === 'tp2') highs.push(l.y1);
@@ -177,7 +254,7 @@ export function ProAutoChart({ token, activeTrade, scheme }: ProAutoChartProps) 
     const minP = Math.min(...lows);
     const maxP = Math.max(...highs);
     const span = maxP - minP || minP * 0.05 || 1;
-    const goal: Frame = { lo: minP - span * 0.1, hi: maxP + span * 0.1, last: candles[candles.length - 1] };
+    const goal: Frame = { lo: minP - span * 0.1, hi: maxP + span * 0.1, last: all[total - 1] };
 
     const now0 = performance.now();
     if (live.current.mint !== token.mint) live.current = { mint: token.mint, since: now0, frame: null };
@@ -193,9 +270,10 @@ export function ProAutoChart({ token, activeTrade, scheme }: ProAutoChartProps) 
 
     const draw = (f: Frame, pen: number) => {
       const { lo, hi } = f;
-      const data = [...candles.slice(0, -1), f.last];
+      const data = lastIdx === total - 1 ? [...inView.slice(0, -1), f.last] : inView;
       const yOf = (p: number) => PAD_T + ((hi - p) / Math.max(1e-12, hi - lo)) * plotH;
-      const xOf = (i: number) => PAD_L + ((i + 0.5) / data.length) * plotW;
+      const step = plotW / count;
+      const xOf = (i: number) => PAD_L + (i - start + 0.5) * step; // i counts from the oldest candle
       const right = PAD_L + plotW;
 
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -205,6 +283,7 @@ export function ProAutoChart({ token, activeTrade, scheme }: ProAutoChartProps) 
       ctx.textAlign = 'left';
 
       const lastY = yOf(f.last.close);
+      const priceInView = f.last.close >= lo && f.last.close <= hi;
 
       // grid + price axis
       for (let r = 0; r <= 5; r++) {
@@ -215,36 +294,41 @@ export function ProAutoChart({ token, activeTrade, scheme }: ProAutoChartProps) 
         ctx.moveTo(PAD_L, y);
         ctx.lineTo(right, y);
         ctx.stroke();
-        if (Math.abs(y - lastY) > 17) {
+        if (!priceInView || Math.abs(y - lastY) > 17) {
           ctx.fillStyle = C.axis;
           ctx.fillText(formatPrice(hi - (r / 5) * (hi - lo)).replace('$', ''), right + 9, y);
         }
       }
 
+      // candles at the edges slide in and out of the plot while dragging
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(PAD_L, 0, plotW, height);
+      ctx.clip();
+
       // volume
       const maxVol = Math.max(...data.map((c) => c.volume), 1);
-      const step = plotW / data.length;
       const barW = Math.max(2, Math.round(step * 0.62));
       data.forEach((c, i) => {
         const vh = (c.volume / maxVol) * VOL_H;
         ctx.fillStyle = c.close >= c.open ? C.upVol : C.downVol;
-        ctx.fillRect(xOf(i) - barW / 2, height - 4 - vh, barW, vh);
+        ctx.fillRect(xOf(firstIdx + i) - barW / 2, height - 4 - vh, barW, vh);
       });
 
       const strokeOf = (l: AutoLineSegment) => Math.max(0, Math.min(1, (pen - (STROKE_AT[l.kind] ?? 0)) / 0.26));
       const ends = (l: AutoLineSegment) => {
-        // lines that begin before the visible window are cut where the window starts
-        const a = l.x1Index - start;
-        const b = Math.min(data.length - 1, l.x2Index - start);
-        const a2 = Math.max(0, a);
+        // lines are cut where the visible window starts and ends
+        const a = l.x1Index + liveFrom;
+        const i1 = Math.max(firstIdx, a);
+        const i2 = Math.min(lastIdx, l.x2Index + liveFrom);
         const slope = (l.y2 - l.y1) / Math.max(1, l.x2Index - l.x1Index);
-        return { i1: a2, p1: l.y1 + slope * (a2 - a), i2: b, p2: l.y2 };
+        return { i1, p1: l.y1 + slope * (i1 - a), i2, p2: l.y1 + slope * (i2 - a) };
       };
 
       // channel as a filled band behind the candles
       const top = lines.find((l) => l.kind === 'channel_upper');
       const bottom = lines.find((l) => l.kind === 'channel_lower');
-      if (shown.trend && top && bottom) {
+      if (shown.trend && top && bottom && ends(top).i2 > ends(top).i1) {
         const t = ends(top);
         const b = ends(bottom);
         const k = strokeOf(top);
@@ -259,29 +343,31 @@ export function ProAutoChart({ token, activeTrade, scheme }: ProAutoChartProps) 
       }
 
       if (shown.averages) {
-        const series = (arr: number[], color: string, dash: number[]) => {
+        const series = (valueAt: (i: number) => number | undefined, color: string, dash: number[]) => {
           ctx.save();
           ctx.strokeStyle = color;
           ctx.lineWidth = 1.6;
           ctx.lineJoin = 'round';
           ctx.setLineDash(dash);
           ctx.beginPath();
-          data.forEach((_, i) => {
-            const v = arr[start + i];
-            if (!Number.isFinite(v)) return;
-            if (i === 0) ctx.moveTo(xOf(i), yOf(v));
-            else ctx.lineTo(xOf(i), yOf(v));
-          });
+          let begun = false;
+          for (let i = firstIdx; i <= lastIdx; i++) {
+            const v = valueAt(i);
+            if (v === undefined || !Number.isFinite(v)) continue;
+            if (begun) ctx.lineTo(xOf(i), yOf(v));
+            else ctx.moveTo(xOf(i), yOf(v));
+            begun = true;
+          }
           ctx.stroke();
           ctx.restore();
         };
-        series(token.ema20, C.ema, []);
-        series(token.vwap, C.vwap, [2, 3]);
+        series((i) => ema[i], C.ema, []);
+        series((i) => token.vwap[i - liveFrom], C.vwap, [2, 3]);
       }
 
       // candles: up filled, down hollow (shape carries meaning, not colour alone)
       data.forEach((c, i) => {
-        const x = Math.round(xOf(i)) + 0.5;
+        const x = Math.round(xOf(firstIdx + i)) + 0.5;
         const up = c.close >= c.open;
         const col = up ? C.up : C.down;
         ctx.strokeStyle = col;
@@ -292,7 +378,7 @@ export function ProAutoChart({ token, activeTrade, scheme }: ProAutoChartProps) 
         ctx.stroke();
         const y0 = Math.min(yOf(c.open), yOf(c.close));
         const bh = Math.max(1.5, Math.abs(yOf(c.close) - yOf(c.open)));
-        const bx = Math.round(xOf(i) - barW / 2);
+        const bx = Math.round(xOf(firstIdx + i) - barW / 2);
         ctx.fillStyle = up ? col : C.bg;
         ctx.fillRect(bx, y0, barW, bh);
         if (!up) {
@@ -308,14 +394,14 @@ export function ProAutoChart({ token, activeTrade, scheme }: ProAutoChartProps) 
         const s = lineStyle(l, C);
         const k = strokeOf(l);
         if (k <= 0) continue;
+        const e = ends(l);
+        if (e.i2 <= e.i1) continue; // drawn on newer candles than the ones in view
         const target = l.kind === 'tp1' || l.kind === 'tp2' || l.kind === 'sl';
         const off = target ? (l.y1 > hi ? '↑' : l.y1 < lo ? '↓' : '') : '';
         if (off) {
           tags.push({ text: `${s.label} ${off}`, y: off === '↑' ? PAD_T : PAD_T + plotH, color: s.color, anchor: -1 });
           continue;
         }
-        const e = ends(l);
-        if (e.i2 <= e.i1) continue;
         ctx.save();
         ctx.strokeStyle = s.color;
         ctx.lineWidth = s.width;
@@ -349,6 +435,8 @@ export function ProAutoChart({ token, activeTrade, scheme }: ProAutoChartProps) 
         ctx.fillStyle = C.onGold;
         ctx.fillText(text, PAD_L + 8, y + 0.5);
       }
+
+      ctx.restore(); // end of the plot clip
 
       // names in the right gutter, pushed apart so they never overlap, with a leader back to the line
       if (tags.length) {
@@ -384,14 +472,16 @@ export function ProAutoChart({ token, activeTrade, scheme }: ProAutoChartProps) 
       }
 
       // last price on the axis
-      ctx.fillStyle = C.ink;
-      ctx.fillRect(right + 2, lastY - 11, 68, 22);
-      ctx.fillStyle = C.onInk;
-      ctx.font = '620 12px Archivo, sans-serif';
-      ctx.fillText(formatPrice(f.last.close).replace('$', ''), right + 9, lastY + 0.5);
+      if (priceInView) {
+        ctx.fillStyle = C.ink;
+        ctx.fillRect(right + 2, lastY - 11, 68, 22);
+        ctx.fillStyle = C.onInk;
+        ctx.font = '620 12px Archivo, sans-serif';
+        ctx.fillText(formatPrice(f.last.close).replace('$', ''), right + 9, lastY + 0.5);
+      }
 
       // crosshair
-      if (hoverIdx !== null && data[hoverIdx]) {
+      if (hoverIdx !== null) {
         const x = Math.round(xOf(hoverIdx)) + 0.5;
         ctx.strokeStyle = C.axis;
         ctx.lineWidth = 1;
@@ -424,14 +514,33 @@ export function ProAutoChart({ token, activeTrade, scheme }: ProAutoChartProps) 
     };
     loop(now0);
     return () => cancelAnimationFrame(raf);
-  }, [token, lines, candles, start, shown, fitTargets, activeTrade, view, hoverIdx, boxSize, scheme, fontReady]);
+  }, [token, lines, all, ema, total, count, start, firstIdx, lastIdx, liveFrom, shown, fitTargets, activeTrade, view, hoverIdx, boxSize, scheme, fontReady]);
 
+  const onDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.button !== 0) return;
+    drag.current = { x: e.clientX, back: offset, moved: false };
+    e.currentTarget.setPointerCapture(e.pointerId);
+    onMove(e);
+  };
   const onMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
-    const plotW = Math.max(120, rect.width - PAD_L - (rect.width >= 640 ? 176 : 74));
+    const plotW = plotWidth(rect.width);
+    const d = drag.current;
+    if (d) {
+      const dx = e.clientX - d.x;
+      if (!d.moved && Math.abs(dx) > 3) {
+        d.moved = true;
+        setDragging(true);
+      }
+      if (d.moved) return setBack(clamp(d.back + (dx * count) / plotW, 0, maxBack));
+    }
     const rel = (e.clientX - rect.left - PAD_L) / plotW;
-    if (rel < 0 || rel > 1) return setHoverIdx(null);
-    setHoverIdx(Math.min(candles.length - 1, Math.max(0, Math.floor(rel * candles.length))));
+    setHoverAt(rel < 0 || rel > 1 ? null : rel);
+  };
+  const onUp = () => {
+    drag.current = null;
+    setDragging(false);
+    setBack((b) => (b < 0.5 ? 0 : b)); // close enough to the newest candle: follow the live price again
   };
 
   const flip = (k: keyof Shown) => setShown((s) => ({ ...s, [k]: !s[k] }));
@@ -476,12 +585,22 @@ export function ProAutoChart({ token, activeTrade, scheme }: ProAutoChartProps) 
           <button type="button" aria-pressed={fitTargets} onClick={() => setFitTargets((v) => !v)} className={`btn btn-sm ${fitTargets ? 'btn-ink' : ''}`}>
             Fit targets
           </button>
-          <button type="button" aria-label="Zoom out" title="Zoom out" onClick={() => setVisibleCount((c) => Math.min(72, c + 10))} className="btn btn-sm btn-icon">
-            <Minus className="h-4 w-4" aria-hidden="true" />
-          </button>
-          <button type="button" aria-label="Zoom in" title="Zoom in" onClick={() => setVisibleCount((c) => Math.max(20, c - 10))} className="btn btn-sm btn-icon">
-            <Plus className="h-4 w-4" aria-hidden="true" />
-          </button>
+          {view === 'CHART' && (
+            <>
+              <button type="button" aria-label="Back in time" title="Back in time (or drag the chart)" disabled={offset >= maxBack} onClick={() => pan(Math.round(count / 3))} className="btn btn-sm btn-icon">
+                <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+              </button>
+              <button type="button" aria-label="Forward in time" title="Forward in time (or drag the chart)" disabled={offset <= 0} onClick={() => pan(-Math.round(count / 3))} className="btn btn-sm btn-icon">
+                <ChevronRight className="h-4 w-4" aria-hidden="true" />
+              </button>
+              <button type="button" aria-label="Zoom out" title="Zoom out" onClick={() => setVisibleCount((c) => Math.min(118, c + 10))} className="btn btn-sm btn-icon">
+                <Minus className="h-4 w-4" aria-hidden="true" />
+              </button>
+              <button type="button" aria-label="Zoom in" title="Zoom in" onClick={() => setVisibleCount((c) => Math.max(18, c - 10))} className="btn btn-sm btn-icon">
+                <Plus className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </>
+          )}
           <button type="button" onClick={() => setView((v) => (v === 'CHART' ? 'TABLE' : 'CHART'))} className="btn btn-sm">
             {view === 'CHART' ? 'Show table' : 'Show chart'}
           </button>
@@ -493,6 +612,7 @@ export function ProAutoChart({ token, activeTrade, scheme }: ProAutoChartProps) 
           <dl className="facts mt-1.5 px-2.5 text-[13px]!">
             {(
               [
+                ['Time', new Date(read.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })],
                 ['Open', formatPrice(read.open)],
                 ['High', formatPrice(read.high)],
                 ['Low', formatPrice(read.low)],
@@ -510,12 +630,20 @@ export function ProAutoChart({ token, activeTrade, scheme }: ProAutoChartProps) 
             <canvas
               ref={canvasRef}
               onPointerMove={onMove}
-              onPointerDown={onMove}
-              onPointerLeave={() => setHoverIdx(null)}
+              onPointerDown={onDown}
+              onPointerUp={onUp}
+              onPointerCancel={onUp}
+              onPointerLeave={() => setHoverAt(null)}
               role="img"
               aria-label={`${token.symbol} candlestick chart with the agent's trend channel, support, resistance and targets`}
-              className="cursor-crosshair touch-pan-y"
+              className={`touch-pan-y select-none ${dragging ? 'cursor-grabbing' : 'cursor-grab'}`}
             />
+            {offset > 0 && (
+              <button type="button" onClick={() => setBack(0)} className="btn btn-sm btn-ink chart-live">
+                Back to live
+                <ChevronRight className="h-4 w-4" aria-hidden="true" />
+              </button>
+            )}
           </div>
         </>
       ) : (
@@ -530,7 +658,7 @@ export function ProAutoChart({ token, activeTrade, scheme }: ProAutoChartProps) 
               </tr>
             </thead>
             <tbody className="num">
-              {[...candles].reverse().slice(0, 20).map((c) => (
+              {token.candles.slice(-20).reverse().map((c) => (
                 <tr key={c.time} className="border-t border-line">
                   <td className="py-2 pr-4 text-ink-3">{new Date(c.time).toLocaleTimeString()}</td>
                   <td className="py-2 pr-4">{formatPrice(c.open)}</td>
